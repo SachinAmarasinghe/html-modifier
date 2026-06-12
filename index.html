@@ -7,10 +7,10 @@
   <title>CleanSend</title>
 
   <!-- favicon  -->
-  <link rel="apple-touch-icon" sizes="180x180" href="/favicon/apple-touch-icon.png">
-  <link rel="icon" type="image/png" sizes="32x32" href="/favicon/favicon-32x32.png">
-  <link rel="icon" type="image/png" sizes="16x16" href="/favicon/favicon-16x16.png">
-  <link rel="manifest" href="/favicon/site.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="favicon/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="favicon/favicon-16x16.png">
+  <link rel="manifest" href="favicon/site.webmanifest">
 
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -40,8 +40,6 @@
 
   <!-- Fonts -->
   <style>
-    @import url("https://fonts.googleapis.com/css2?family=Georgia&display=swap");
-
     @font-face {
       font-family: "Means Web";
       src: local("Means Web"), local("MeansWeb");
@@ -101,7 +99,7 @@
 
       <!-- Hero image -->
       <div class="flex justify-center md:justify-end">
-        <img src="hero.png" alt="Email Editor Illustration" class="max-h-50 w-full" />
+        <img src="hero.png" alt="Email Editor Illustration" class="w-full" />
       </div>
     </div>
   </header>
@@ -201,7 +199,7 @@
 
           <div id="previewView"
             class="hidden border border-graymail-light rounded-md overflow-hidden bg-white shadow-inner">
-            <iframe id="previewFrame" class="w-full h-96" sandbox="allow-same-origin allow-scripts"></iframe>
+            <iframe id="previewFrame" class="w-full h-96" sandbox></iframe>
           </div>
 
           <textarea id="outputHtml" class="hidden"></textarea>
