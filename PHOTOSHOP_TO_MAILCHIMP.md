@@ -1,63 +1,44 @@
 # Photoshop Export → Mailchimp/HubSpot Checklist
 
-Use this checklist when converting a Photoshop-exported HTML slice file for use in Mailchimp or HubSpot. Only the `<table>` is pasted into the platform — the outer HTML/head/body is not needed.
+Use this checklist for the app's slice-based email workflow. Copy the generated
+HTML fragment into the destination template's HTML/code area.
 
----
+## Before conversion
 
-## 1. Table
+- [ ] Host the image files at public URLs.
+- [ ] If the HTML uses relative image paths, set the base URL to their parent directory:
+      `https://example.com/campaign/` plus `images/hero.jpg`.
+- [ ] Check the resolved URL example for repeated directories. Leave the base
+      blank when all image URLs are already absolute or supplied by template expressions.
+- [ ] Use inline styles for essential design properties. The app extracts body
+      content from complete HTML documents; it does not inline head styles.
+- [ ] Use absolute web URLs for destination links. Keep platform merge tags and
+      unsubscribe placeholders where required by your destination template.
 
-- [ ] Wrap `<table>` in a `<center>` tag
-- [ ] Add `role="presentation"` to `<table>`
-- [ ] Remove fixed `width` and `height` attributes from `<table>`
-- [ ] Replace with responsive CSS on the `<table>` style attribute:
-  ```
-  mso-table-lspace: 0pt; mso-table-rspace: 0pt; border-collapse: collapse; min-width: 400px; max-width: 700px;
-  ```
-- [ ] Add `align="center"` to `<table>`
+## Generated tables and images
 
----
+- [ ] Verify the original design width is detected correctly (700px fallback).
+- [ ] In fixed mode, check the table's fixed width and image dimensions.
+- [ ] In responsive mode, check the fluid table, maximum design width, proportional
+      columns, and image heights. Small icons retain their pixel width.
+- [ ] Confirm backgrounds, colors, padding, and other non-layout styling remain.
+- [ ] Confirm absolute image URLs are correct and all intended images remain.
+- [ ] Review multi-column rows: the app converts each into an independent inner
+      table and removes the old shared-grid colspans and spacer rows. Do not add
+      the spacer row back into this generated structure.
+- [ ] Resolve any unsupported `rowspan` layout before conversion.
 
-## 2. Images
+## Before sending
 
-- [ ] Replace all relative `src="images/..."` paths with absolute URLs (e.g. `https://yourdomain.com/.../images/image.jpg`)
-- [ ] Remove `height` attributes from all `<img>` tags
-- [ ] Add `border="0"` to any `<img>` tags missing it
-- [ ] Add to all `<img>` tags:
-  ```
-  style="display: block; max-width: 100%; height: auto;"
-  ```
+- [ ] Review the conversion report and resolve its warnings. If you change an
+      input, regenerate before copying; Copy is disabled while output is outdated.
+- [ ] Copy the generated HTML, not the editor page or preview iframe.
+- [ ] Check the hidden preview text and campaign-level preview text together.
+- [ ] Check links and UTM values in the destination platform. URLs containing
+      merge tags/template expressions are preserved without adding UTM values.
+- [ ] Keep the destination template's footer and unsubscribe content intact.
+- [ ] Preview and send a test through Mailchimp or HubSpot, checking the target
+      desktop and mobile email clients. The app's browser preview is only a local check.
 
----
-
-## 3. Table Cells
-
-- [ ] Add `valign="top"` to every `<td>`
-- [ ] Add to every `<td>` style attribute:
-  ```
-  font-size: 0; line-height: 0; vertical-align: top;
-  ```
-
----
-
-## 4. Links
-
-- [ ] Add to every `<a>` tag:
-  ```
-  style="border: 0; text-decoration: none;"
-  ```
-
----
-
-## 5. Spacer Row
-
-- [ ] Keep the spacer GIF row at the bottom of the table (it defines column widths)
-- [ ] Update spacer GIF `src` to use the same absolute URL base as the other images:
-  ```html
-  <tr>
-    <td><img src="https://yourdomain.com/.../images/spacer.gif" width="350" height="1" alt="" /></td>
-    <td><img src="https://yourdomain.com/.../images/spacer.gif" width="265" height="1" alt="" /></td>
-    <td><img src="https://yourdomain.com/.../images/spacer.gif" width="37" height="1" alt="" /></td>
-    <td><img src="https://yourdomain.com/.../images/spacer.gif" width="48" height="1" alt="" /></td>
-  </tr>
-  ```
-  > Column widths will vary per design — match them to your original spacer row values.
+See [Mailchimp's inline CSS guidance](https://mailchimp.com/help/css-in-html-email/)
+and [HubSpot's preview and test instructions](https://knowledge.hubspot.com/marketing-email/create-and-send-marketing-emails).

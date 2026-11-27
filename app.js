@@ -1,9 +1,4 @@
-// All transforms run on a document parsed with DOMParser (inert: no image
-// fetches or event handlers fire), then serialize once at the end.
-
-const DEFAULT_TABLE_WIDTH = 700;
-const MSO_TABLE_STYLE = "mso-table-lspace:0pt;mso-table-rspace:0pt;border-collapse:collapse;";
-const TD_RESET_STYLE = "font-size:0;line-height:0;padding:0;mso-line-height-rule:exactly;";
+// Editor controls; both entry pages use the same email transformer.
 
 const inputHtmlEl = document.getElementById("inputHtml");
 const imageUrlEl = document.getElementById("imageUrl");
@@ -16,232 +11,192 @@ const copyBtn = document.getElementById("copyBtn");
 const outputHtmlEl = document.getElementById("outputHtml");
 const outputDisplayEl = document.getElementById("outputHtmlDisplay");
 const previewFrameEl = document.getElementById("previewFrame");
+const outputStatusEl = document.getElementById("outputStatus");
+const reportEl = document.getElementById("conversionReport");
+const inputs = [inputHtmlEl, imageUrlEl, descriptionEl, campaignMediumEl, campaignNameEl, responsiveToggleEl];
+let generatedInputs = null;
+let latestReport = null;
+let inspectionTimer;
+let attemptedGeneration = false;
+let copying = false;
 
-function flashButton(btn, text) {
-  const original = btn.textContent;
-  btn.textContent = text;
-  setTimeout(() => { btn.textContent = original; }, 2000);
+function inputSnapshot() {
+  return JSON.stringify(inputs.map(input => input.type === "checkbox" ? input.checked : input.value));
 }
 
-function isNestedTable(table) {
-  return table.parentElement !== null && table.parentElement.closest("table") !== null;
+function outputIsCurrent() {
+  return generatedInputs !== null && generatedInputs === inputSnapshot() && Boolean(outputHtmlEl.value.trim());
 }
 
-// row.cells only includes the row's own cells, never those of nested tables.
-function ownCells(row) {
-  return Array.from(row.cells);
+function setStatus(message, state) {
+  outputStatusEl.textContent = message;
+  outputStatusEl.dataset.state = state;
 }
 
-function hasScheme(src) {
-  return /^[a-z][a-z0-9+.-]*:|^\/\//i.test(src);
-}
-
-function mergeStyle(baseStyle, existingStyle) {
-  return existingStyle ? `${baseStyle} ${existingStyle}` : baseStyle;
-}
-
-// Respect the pasted design's width (e.g. 600px Photoshop slices) rather
-// than forcing every email to the default.
-function detectDesignWidth(root) {
-  for (const table of root.querySelectorAll("table")) {
-    if (isNestedTable(table)) continue;
-    const width = (table.getAttribute("width") || "").trim();
-    if (/^\d+$/.test(width)) return parseInt(width, 10);
-  }
-  return DEFAULT_TABLE_WIDTH;
-}
-
-function isSpacerRow(row) {
-  const imgs = row.querySelectorAll("img");
-  return (
-    imgs.length > 0 &&
-    !row.textContent.trim() &&
-    Array.from(imgs).every(
-      (img) => img.getAttribute("height") === "1" || /spacer/i.test(img.getAttribute("src") || "")
-    )
-  );
-}
-
-// Rebuild each table as a stack of self-contained bands: spacer rows are
-// dropped, colspans stripped, and each multi-cell row moves into its own
-// inner table so no row depends on a shared column grid. Processes deepest
-// tables first so nested tables are decomposed before their row is cloned.
-function decomposeTables(root, isResponsive, designWidth) {
-  Array.from(root.querySelectorAll("table")).reverse().forEach((table) => {
-    const nested = isNestedTable(table);
-    Array.from(table.rows).forEach((row) => {
-      if (isSpacerRow(row)) {
-        row.remove();
-        return;
-      }
-      const cells = ownCells(row);
-      cells.forEach((td) => td.removeAttribute("colspan"));
-      if (cells.length <= 1) return;
-      const doc = root.ownerDocument;
-      const bandTable = doc.createElement("table");
-      bandTable.setAttribute("align", "center");
-      bandTable.setAttribute("width", isResponsive || nested ? "100%" : String(designWidth));
-      bandTable.appendChild(row.cloneNode(true));
-      const wrapperTd = doc.createElement("td");
-      wrapperTd.setAttribute("valign", "top");
-      wrapperTd.appendChild(bandTable);
-      row.innerHTML = "";
-      row.appendChild(wrapperTd);
-    });
-  });
-}
-
-function processTables(root, isResponsive, designWidth) {
-  root.querySelectorAll("table").forEach((table) => {
-    table.removeAttribute("height");
-    table.setAttribute("role", "presentation");
-    table.setAttribute("border", "0");
-    table.setAttribute("cellpadding", "0");
-    table.setAttribute("cellspacing", "0");
-    if (isNestedTable(table)) {
-      // Inner layout tables keep their own width and alignment.
-      table.setAttribute("style", mergeStyle(MSO_TABLE_STYLE, table.getAttribute("style")));
-      return;
-    }
-    table.setAttribute("align", "center");
-    if (isResponsive) {
-      table.setAttribute("width", "100%");
-      table.setAttribute("style", `${MSO_TABLE_STYLE}max-width:${designWidth}px;`);
-    } else {
-      table.setAttribute("width", String(designWidth));
-      table.setAttribute("style", MSO_TABLE_STYLE);
-    }
-  });
-}
-
-function processTds(root) {
-  root.querySelectorAll("td").forEach((td) => {
-    // Zeroed font-size/line-height closes slice gaps but would hide text,
-    // so only cells without visible text get the reset.
-    if (!td.textContent.trim()) {
-      td.setAttribute("style", mergeStyle(TD_RESET_STYLE, td.getAttribute("style")));
-    }
-    if (!td.hasAttribute("valign")) td.setAttribute("valign", "top");
-  });
-}
-
-function processImages(root, baseImageUrl, isResponsive, designWidth) {
-  root.querySelectorAll("img").forEach((img) => {
-    const src = img.getAttribute("src");
-    if (!src) return;
-    if (baseImageUrl && !hasScheme(src)) {
-      img.setAttribute("src", `${baseImageUrl.replace(/\/+$/, "")}/${src.replace(/^\/+/, "")}`);
-    }
-    const baseStyle = isResponsive
-      ? "display:block;line-height:0;font-size:0;max-width:100%;height:auto;border:0;outline:none;text-decoration:none;"
-      : "display:block;line-height:0;font-size:0;max-width:100%;border:0;outline:none;text-decoration:none;";
-    img.setAttribute("style", mergeStyle(baseStyle, img.getAttribute("style")));
-    img.setAttribute("border", "0");
-    const width = parseInt(img.getAttribute("width"), 10);
-    if (isResponsive) {
-      img.removeAttribute("height");
-      if (Number.isNaN(width)) return;
-      // Pin the cell to the slice's share of the design width so
-      // multi-column grids keep their proportions as the table scales.
-      const td = img.closest("td");
-      if (td && td.querySelectorAll("img").length === 1 && !td.textContent.trim() && width <= designWidth) {
-        const pct = Math.round((width / designWidth) * 10000) / 100;
-        td.setAttribute("width", `${pct}%`);
-      }
-      // Small images (icons) keep their fixed width.
-      if (width >= 150) img.setAttribute("width", "100%");
-    } else if (!Number.isNaN(width) && width > designWidth) {
-      img.setAttribute("width", String(designWidth));
-      img.removeAttribute("height");
-    }
-  });
-}
-
-function injectPreheader(root, description) {
-  const firstTable = root.querySelector("table");
-  if (!firstTable) return;
-  const div = root.ownerDocument.createElement("div");
-  div.setAttribute("style", "display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;");
-  div.textContent = description;
-  const td = root.ownerDocument.createElement("td");
-  td.setAttribute("style", "padding:0;font-size:0;line-height:0;mso-line-height-rule:exactly;");
-  td.appendChild(div);
-  const tr = root.ownerDocument.createElement("tr");
-  tr.appendChild(td);
-  const firstRow = firstTable.rows[0];
-  if (firstRow) {
-    firstRow.parentNode.insertBefore(tr, firstRow);
+function refreshOutputState() {
+  const current = outputIsCurrent();
+  copyBtn.disabled = !current || copying;
+  reportEl.hidden = !current;
+  if (current) {
+    const count = latestReport.warnings.length;
+    setStatus(count ? `Generated with ${count} warning(s). Review the conversion report before copying.` : "Generated. Ready to copy.", "ready");
+  } else if (generatedInputs !== null) {
+    setStatus("Needs regeneration. The inputs have changed; generate clean HTML again before copying.", "stale");
   } else {
-    firstTable.appendChild(tr);
+    setStatus("Generate HTML to enable copying.", "empty");
   }
 }
 
-function processAnchors(root, campaignMedium, campaignName) {
-  root.querySelectorAll("a").forEach((a) => {
-    if (!a.getAttribute("style")) {
-      a.setAttribute("style", "border:0;text-decoration:none;");
+function setFieldError(field, message) {
+  const input = document.getElementById(field);
+  const error = document.getElementById(`${field}Error`);
+  error.textContent = message;
+  error.hidden = !message;
+  input.setAttribute("aria-invalid", String(Boolean(message)));
+}
+
+function renderInspection(inspection) {
+  const relativeCount = inspection.relativeImageCount;
+  imageUrlEl.required = relativeCount > 0;
+  document.getElementById("imageUrlRequirement").textContent = relativeCount ? "(required)" : "(optional)";
+  document.getElementById("imageUrlHelp").textContent = relativeCount
+    ? `${relativeCount} image(s) use relative paths. Enter the directory above those paths.`
+    : "No base URL is needed for the current HTML. Full URLs and template image URLs stay unchanged.";
+
+  for (const field of ["inputHtml", "imageUrl"]) {
+    const show = attemptedGeneration || (field === "imageUrl" && imageUrlEl.value.trim());
+    const messages = inspection.errors.filter(error => error.field === field).map(error => error.message);
+    setFieldError(field, show ? messages.join(" ") : "");
+  }
+  const exampleEl = document.getElementById("imageUrlExample");
+  exampleEl.hidden = !inspection.imageExample;
+  exampleEl.textContent = inspection.imageExample
+    ? `Example: ${inspection.imageExample.source} → ${inspection.imageExample.resolved}` : "";
+  const warning = inspection.warnings.find(item => item.code === "duplicate-image-directory");
+  const warningEl = document.getElementById("imageUrlWarning");
+  warningEl.hidden = !warning;
+  warningEl.textContent = warning ? warning.message : "";
+}
+
+function inspectInputs() {
+  const inspection = EmailHtmlModifier.inspectHTML(inputHtmlEl.value, { imageUrl: imageUrlEl.value });
+  renderInspection(inspection);
+}
+
+function renderReport(report, blocked = false) {
+  reportEl.hidden = false;
+  document.getElementById("reportHeading").textContent = blocked ? "Conversion checks" : "Conversion report";
+  document.getElementById("reportMessage").textContent = blocked
+    ? "No HTML generated. Resolve the errors above and generate again."
+    : "Counts reflect this conversion. Review the email in Mailchimp or HubSpot before sending.";
+  document.getElementById("reportSummary").hidden = blocked;
+  if (!blocked) {
+    document.getElementById("reportWidth").textContent = `${report.designWidth}px (${report.usedDefaultWidth ? "default" : "detected"})`;
+    document.getElementById("reportImages").textContent = report.imageUrlsUpdated;
+    document.getElementById("reportLinks").textContent = report.linksTagged;
+    document.getElementById("reportSpacers").textContent = report.spacerRowsRemoved;
+  }
+  const warningList = document.getElementById("reportWarningList");
+  warningList.replaceChildren();
+  for (const warning of report.warnings) {
+    const item = document.createElement("li");
+    item.textContent = warning.message;
+    warningList.appendChild(item);
+  }
+  document.getElementById("reportWarnings").hidden = report.warnings.length === 0;
+}
+
+function clearOutput() {
+  generatedInputs = null;
+  latestReport = null;
+  outputHtmlEl.value = "";
+  outputDisplayEl.textContent = "";
+  previewFrameEl.srcdoc = "";
+  copyBtn.disabled = true;
+  reportEl.hidden = true;
+}
+
+for (const input of inputs) {
+  const changed = () => {
+    // Invalidate immediately, even while the HTML inspection is debounced.
+    refreshOutputState();
+    if (input === inputHtmlEl || input === imageUrlEl) {
+      clearTimeout(inspectionTimer);
+      inspectionTimer = setTimeout(inspectInputs, 180);
     }
-    if (!campaignMedium && !campaignName) return;
-    const href = a.getAttribute("href");
-    if (!href || /^(mailto:|tel:|#|javascript:)/i.test(href)) return;
-    // Only rewrite absolute and root-relative URLs; other relative hrefs
-    // would change meaning if resolved against a placeholder origin.
-    const isAbsolute = /^https?:\/\//i.test(href) || href.startsWith("//");
-    const isRootRelative = href.startsWith("/") && !href.startsWith("//");
-    if (!isAbsolute && !isRootRelative) return;
-    try {
-      const url = new URL(href, "https://utm-base.invalid");
-      if (campaignMedium) url.searchParams.set("utm_medium", campaignMedium);
-      if (campaignName) url.searchParams.set("utm_campaign", campaignName);
-      a.setAttribute("href", url.toString().replace(/^https:\/\/utm-base\.invalid/, ""));
-    } catch {
-      // Unparseable href — leave it unchanged.
-    }
-  });
+  };
+  input.addEventListener("input", changed);
+  input.addEventListener("change", changed);
 }
 
 modifyBtn.addEventListener("click", () => {
-  if (!inputHtmlEl.value.trim()) {
-    flashButton(modifyBtn, "⚠️ Paste HTML first");
+  clearTimeout(inspectionTimer);
+  attemptedGeneration = true;
+  let result;
+  try {
+    result = EmailHtmlModifier.transformWithReport(inputHtmlEl.value, {
+      imageUrl: imageUrlEl.value,
+      description: descriptionEl.value,
+      campaignMedium: campaignMediumEl.value,
+      campaignName: campaignNameEl.value,
+      isResponsive: responsiveToggleEl.checked,
+    });
+  } catch (error) {
+    clearOutput();
+    if (error.inspection) {
+      renderInspection(error.inspection);
+      renderReport(error.inspection, true);
+      setStatus("Cannot generate yet. Resolve the highlighted errors.", "error");
+      document.getElementById(error.inspection.errors[0].field).focus();
+    } else {
+      setStatus("Could not generate HTML. Check the input and try again.", "error");
+      console.error("HTML conversion failed:", error);
+    }
     return;
   }
-  const baseImageUrl = imageUrlEl.value.trim();
-  if (!baseImageUrl) {
-    flashButton(modifyBtn, "⚠️ Base Image URL required");
-    return;
+
+  renderInspection(result.inspection);
+  outputHtmlEl.value = result.html;
+  outputDisplayEl.textContent = result.html;
+  previewFrameEl.srcdoc = result.html;
+  generatedInputs = inputSnapshot();
+  latestReport = result.report;
+  renderReport(result.report);
+  refreshOutputState();
+  // Highlighting is decorative: CDN failures must not affect the email output.
+  try {
+    if (typeof Prism !== "undefined") Prism.highlightElement(outputDisplayEl);
+  } catch (error) {
+    outputDisplayEl.textContent = result.html;
+    console.warn("Syntax highlighting unavailable:", error);
   }
-  const description = descriptionEl.value.trim();
-  const campaignMedium = campaignMediumEl.value.trim();
-  const campaignName = campaignNameEl.value.trim();
-  const isResponsive = responsiveToggleEl.checked;
-
-  const body = new DOMParser().parseFromString(inputHtmlEl.value, "text/html").body;
-  if (body.querySelector("[rowspan]")) {
-    flashButton(modifyBtn, "⚠️ Rowspans not supported");
-    return;
-  }
-  const designWidth = detectDesignWidth(body);
-
-  decomposeTables(body, isResponsive, designWidth);
-  processTables(body, isResponsive, designWidth);
-  processTds(body);
-  processImages(body, baseImageUrl, isResponsive, designWidth);
-  if (description) injectPreheader(body, description);
-  processAnchors(body, campaignMedium, campaignName);
-
-  const html = body.innerHTML.trim();
-  outputHtmlEl.value = html;
-  outputDisplayEl.textContent = html;
-  Prism.highlightElement(outputDisplayEl);
-  previewFrameEl.srcdoc = html;
 });
 
-copyBtn.addEventListener("click", () => {
-  navigator.clipboard
-    .writeText(outputHtmlEl.value)
-    .then(() => flashButton(copyBtn, "✅ Copied!"))
-    .catch(() => flashButton(copyBtn, "❌ Failed"));
+copyBtn.addEventListener("click", async () => {
+  // Check values again in case autofill or another script changed them without
+  // an input event. The disabled state alone is not the source of truth.
+  if (!outputIsCurrent()) {
+    refreshOutputState();
+    return;
+  }
+  if (copying) return;
+  const snapshot = generatedInputs;
+  const html = outputHtmlEl.value;
+  copying = true;
+  copyBtn.disabled = true;
+  try {
+    await navigator.clipboard.writeText(html);
+    if (outputIsCurrent() && generatedInputs === snapshot) setStatus("Copied. Paste the HTML into your email template.", "ready");
+  } catch {
+    if (outputIsCurrent() && generatedInputs === snapshot) setStatus("Copy failed. Select the generated code and copy it manually.", "error");
+  } finally {
+    copying = false;
+    copyBtn.disabled = !outputIsCurrent();
+  }
 });
+
+inspectInputs();
+refreshOutputState();
 
 // Tab toggle logic
 function setActiveTab(activeTabId, inactiveTabId, showViewId, hideViewId) {

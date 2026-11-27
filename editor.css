@@ -1,0 +1,37 @@
+/* Shared editor states; never included in the generated email fragment. */
+[hidden] {
+  display: none !important;
+}
+
+#copyBtn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+#copyBtn:disabled:hover {
+  background-color: #ffe01b;
+  color: #241c15;
+}
+
+[aria-invalid="true"] {
+  border-color: #991b1b;
+}
+
+#outputStatus[data-state="error"] {
+  color: #991b1b;
+}
+
+#outputStatus[data-state="stale"] {
+  color: #78350f;
+  font-weight: 600;
+}
+
+#imageUrlExample,
+#imageUrlWarning,
+#reportWarningList {
+  overflow-wrap: anywhere;
+}
+
+#reportSummary dd {
+  font-variant-numeric: tabular-nums;
+}
